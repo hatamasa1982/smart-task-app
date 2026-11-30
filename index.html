@@ -1550,9 +1550,157 @@
       justify-content: space-between;
       align-items: center;
     }
+    /* ==================== 暗証番号ロック画面 ==================== */
+    body:not(.unlocked) .toodledo-header,
+    body:not(.unlocked) .app-container {
+      display: none;
+    }
+
+    .auth-overlay {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      z-index: 9999;
+    }
+
+    body.unlocked .auth-overlay {
+      display: none;
+    }
+
+    .auth-card {
+      background: #ffffff;
+      width: 100%;
+      max-width: 390px;
+      border-radius: 16px;
+      border: 1px solid #cbd5e1;
+      padding: 32px 26px;
+      box-shadow: 0 12px 32px rgba(30, 58, 95, 0.12);
+      text-align: center;
+    }
+
+    .auth-logo {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 14px;
+      background: #eff6ff;
+      color: #1e3a5f;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+    }
+
+    .auth-card h2 {
+      font-size: 18px;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 6px;
+    }
+
+    .auth-desc {
+      font-size: 13px;
+      color: #64748b;
+      margin-bottom: 20px;
+    }
+
+    .pin-input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 22px;
+      letter-spacing: 0.35em;
+      text-align: center;
+      font-weight: 700;
+      color: #1e293b;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .pin-input:focus {
+      border-color: #2563eb;
+    }
+
+    .auth-remember {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      color: #64748b;
+      cursor: pointer;
+    }
+
+    .auth-submit-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      background: #1e3a5f;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.2s;
+    }
+
+    .auth-submit-btn:hover:not(:disabled) {
+      background: #172e4d;
+    }
+
+    .auth-submit-btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .auth-error {
+      min-height: 20px;
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #dc2626;
+    }
   </style>
 </head>
 <body>
+
+  <!-- 暗証番号ロック画面 -->
+  <div id="auth-overlay" class="auth-overlay">
+    <form class="auth-card" onsubmit="handleAuthSubmit(event)">
+      <div class="auth-logo">
+        <span class="material-symbols-outlined" style="font-size: 28px;">lock</span>
+      </div>
+      <h2>Smart Task App</h2>
+      <p id="auth-desc" class="auth-desc">暗証番号（6桁）を入力してください</p>
+      <input
+        id="pin-input"
+        type="password"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="6"
+        autocomplete="one-time-code"
+        class="pin-input"
+        placeholder="••••••"
+        required
+      />
+      <label class="auth-remember">
+        <input id="remember-pin-check" type="checkbox" checked />
+        <span>この端末に暗証番号を記憶する</span>
+      </label>
+      <button id="auth-submit-btn" type="submit" class="auth-submit-btn">
+        <span class="material-symbols-outlined" style="font-size: 18px;">lock_open</span>
+        <span>ロックを解除する</span>
+      </button>
+      <div id="auth-error" class="auth-error"></div>
+    </form>
+  </div>
 
   <!-- トップヘッダー -->
   <header class="toodledo-header">
@@ -1592,6 +1740,11 @@
       <!-- 設定アイコン -->
       <button class="header-icon-btn" onclick="openSettingsModal()" title="スプレッドシート連携設定">
         <span class="material-symbols-outlined">settings</span>
+      </button>
+
+      <!-- ロックアイコン -->
+      <button class="header-icon-btn" onclick="lockApp()" title="アプリをロックする">
+        <span class="material-symbols-outlined">lock</span>
       </button>
     </div>
   </header>
@@ -1923,7 +2076,93 @@
     const HIDDEN_FOLDERS_KEY = 'smart_task_hidden_folders';
     const VIEW_STATE_KEY = 'smart_task_view_state';
     const COMPLETED_TODAY_KEY = 'smart_task_completed_today_v2';
+    const PIN_STORAGE_KEY = 'smart_task_pin_v1';
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwRENLfxi6oZn_c14oklIjWr6IvWrLzrmaebVKMN2hCvDDx29EjDKz7zSyqWaOzwgh-og/exec';
+
+    let activePin = '';
+
+    function getSavedPin() {
+      return localStorage.getItem(PIN_STORAGE_KEY) || sessionStorage.getItem(PIN_STORAGE_KEY) || '';
+    }
+
+    function savePin(pin, remember) {
+      activePin = pin;
+      sessionStorage.setItem(PIN_STORAGE_KEY, pin);
+      if (remember) {
+        localStorage.setItem(PIN_STORAGE_KEY, pin);
+      } else {
+        localStorage.removeItem(PIN_STORAGE_KEY);
+      }
+    }
+
+    function lockApp(errorMsg = '') {
+      activePin = '';
+      localStorage.removeItem(PIN_STORAGE_KEY);
+      sessionStorage.removeItem(PIN_STORAGE_KEY);
+      document.body.classList.remove('unlocked');
+
+      const pinInput = document.getElementById('pin-input');
+      const authDesc = document.getElementById('auth-desc');
+      const authError = document.getElementById('auth-error');
+      if (pinInput) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
+      if (authDesc) {
+        authDesc.textContent = '暗証番号（6桁）を入力してください';
+      }
+      if (authError) {
+        authError.textContent = errorMsg;
+      }
+    }
+
+    function handleAuthSubmit(event) {
+      event.preventDefault();
+      const pin = document.getElementById('pin-input').value.trim();
+      const remember = document.getElementById('remember-pin-check').checked;
+      if (!pin) {
+        document.getElementById('auth-error').textContent = '暗証番号を入力してください。';
+        return;
+      }
+      unlockApp(pin, remember, false);
+    }
+
+    async function unlockApp(pin, remember, isAuto = false) {
+      const btn = document.getElementById('auth-submit-btn');
+      const authDesc = document.getElementById('auth-desc');
+      const authError = document.getElementById('auth-error');
+
+      if (btn) btn.disabled = true;
+      if (authError) authError.textContent = '';
+      if (authDesc) {
+        authDesc.textContent = isAuto ? '保存済みの認証情報を確認しています...' : '確認中...';
+      }
+
+      try {
+        // 認証チェック兼初期データ取得
+        const data = await callBackendApi('getInitialData', { pin });
+        savePin(pin, remember);
+        document.body.classList.add('unlocked');
+
+        loadViewState();
+        if (data) {
+          applyInitialData(data);
+        } else {
+          loadCachedData();
+          renderAll();
+        }
+      } catch (err) {
+        console.error('認証エラー:', err);
+        if (err && err.isAuthError) {
+          lockApp(isAuto ? '保存されていた暗証番号が無効です。再度入力してください。' : (err.message || '暗証番号が正しくありません。'));
+        } else {
+          if (authError) authError.textContent = '通信エラー: ' + (err.message || err);
+          if (authDesc) authDesc.textContent = '暗証番号（6桁）を入力してください';
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
 
     // 過去の古い/遮断されたURLのリスト
     const KNOWN_OLD_URLS = [
@@ -2058,10 +2297,15 @@
 
     // 初期化
     window.addEventListener('DOMContentLoaded', async () => {
-      loadViewState();
-      loadCachedData();
-      renderAll();
-      await fetchInitialData();
+      const savedPin = getSavedPin();
+      if (savedPin) {
+        const pinInput = document.getElementById('pin-input');
+        if (pinInput) pinInput.value = savedPin;
+        await unlockApp(savedPin, Boolean(localStorage.getItem(PIN_STORAGE_KEY)), true);
+      } else {
+        const pinInput = document.getElementById('pin-input');
+        if (pinInput) pinInput.focus();
+      }
     });
 
     // ----------------------------------
@@ -2232,7 +2476,9 @@
       if (gasApiUrl) {
         // GAS Web App の POST は 302 リダイレクト時に CORS/ブラウザ制約で Failed to fetch が発生しやすいため、
         // GET リクエスト（クエリパラメータ）を第一優先で利用して安全に通信します。
-        const payloadStr = JSON.stringify(payload);
+        const currentPin = payload.pin || activePin || getSavedPin();
+        const requestPayload = { ...payload, pin: currentPin };
+        const payloadStr = JSON.stringify(requestPayload);
         const sep = gasApiUrl.includes('?') ? '&' : '?';
         const getUrl = `${gasApiUrl}${sep}action=${encodeURIComponent(action)}&payload=${encodeURIComponent(payloadStr)}&_t=${Date.now()}`;
 
@@ -2247,14 +2493,21 @@
             throw new Error('GAS APIからの応答が不正です（Googleログイン要求またはHTMLが返されました）');
           }
           if (json && json.success) return json.data;
-          throw new Error((json && json.error) || 'APIリクエストに失敗しました');
+          const err = new Error((json && json.error) || 'APIリクエストに失敗しました');
+          if (json && json.authError) {
+            err.isAuthError = true;
+            if (document.body.classList.contains('unlocked')) {
+              lockApp(err.message);
+            }
+          }
+          throw err;
         }
 
         // ペイロードが 2000 文字を超える場合のみ POST を試行
         const res = await fetch(gasApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action, ...payload })
+          body: JSON.stringify({ action, ...requestPayload })
         });
         const text = await res.text();
         let json;
@@ -2265,7 +2518,14 @@
           throw new Error('GAS APIからの応答が不正です（Googleログイン要求またはHTMLが返されました）');
         }
         if (json && json.success) return json.data;
-        throw new Error((json && json.error) || 'APIリクエストに失敗しました');
+        const err = new Error((json && json.error) || 'APIリクエストに失敗しました');
+        if (json && json.authError) {
+          err.isAuthError = true;
+          if (document.body.classList.contains('unlocked')) {
+            lockApp(err.message);
+          }
+        }
+        throw err;
       }
 
       throw new Error('GAS URLが設定されていません');
@@ -4688,7 +4948,8 @@
       showToast('接続テスト中...');
       try {
         const sep = testUrl.includes('?') ? '&' : '?';
-        const res = await fetch(`${testUrl}${sep}action=getInitialData`);
+        const pin = activePin || getSavedPin();
+        const res = await fetch(`${testUrl}${sep}action=getInitialData&pin=${encodeURIComponent(pin)}`);
         const json = await res.json();
         if (json && json.success) {
           alert('接続成功！スプレッドシートと正常に通信できました ✅\n「保存する」ボタンを押して設定を確定してください。');

@@ -657,8 +657,36 @@ function sortAllSheets() {
  * 外部Webアプリ（GitHub Pages等）からのAPI処理共通ディスパッチャー
  * 更新系リクエストは LockService で排他制御し、同時リクエストによるデータの先祖返り・競合を完全防止する
  */
+/**
+ * 暗証番号を検証する（スクリプトプロパティ ACCESS_PIN と照合）
+ */
+function verifyPin_(pin) {
+  const savedPin = PropertiesService.getScriptProperties().getProperty('ACCESS_PIN');
+  if (!savedPin) {
+    const err = new Error('暗証番号が未設定です。スクリプトプロパティ ACCESS_PIN を設定してください。');
+    err.isAuthError = true;
+    throw err;
+  }
+  if (String(pin || '').trim() !== String(savedPin).trim()) {
+    const err = new Error('暗証番号が正しくありません。');
+    err.isAuthError = true;
+    throw err;
+  }
+}
+
 function handleApiAction(action, payload) {
   payload = payload || {};
+
+  if (action === 'ping') {
+    return { status: 'ok', message: 'Smart Task APIに接続できました。' };
+  }
+
+  // ping 以外のすべてのアクションで暗証番号を検証
+  verifyPin_(payload.pin);
+
+  if (action === 'verify') {
+    return { verified: true };
+  }
 
   if (action === 'getInitialData') {
     return getInitialData();
@@ -703,6 +731,18 @@ function handleApiAction(action, payload) {
  * Webアプリのエントリポイント（HTML配信 & Web API GETハンドラー）
  */
 function doGet(e) {
+  // 0. 暗証番号が未設定の場合のみ、初回セットアップ用パラメータを受け付ける
+  if (e && e.parameter && e.parameter.initPin) {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('ACCESS_PIN')) {
+      return ContentService.createTextOutput(JSON.stringify({ success: false, error: '暗証番号は既に設定済みです。' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    props.setProperty('ACCESS_PIN', String(e.parameter.initPin).trim());
+    return ContentService.createTextOutput(JSON.stringify({ success: true, pinInitialized: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
   // 1. 外部Webアプリ（GitHub Pages等）からのAPIリクエスト処理 (GET)
   if (e && e.parameter && e.parameter.action) {
     try {
@@ -717,13 +757,19 @@ function doGet(e) {
       } else {
         payload = { ...e.parameter };
       }
+      if (!payload.pin && e.parameter.pin) {
+        payload.pin = e.parameter.pin;
+      }
 
       const result = handleApiAction(action, payload);
       return ContentService.createTextOutput(JSON.stringify({ success: true, data: result }))
         .setMimeType(ContentService.MimeType.JSON);
     } catch (err) {
-      return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
-        .setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({
+        success: false,
+        authError: Boolean(err && err.isAuthError),
+        error: err.message || err.toString()
+      })).setMimeType(ContentService.MimeType.JSON);
     }
   }
 
@@ -750,8 +796,11 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify({ success: true, data: result }))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({
+      success: false,
+      authError: Boolean(err && err.isAuthError),
+      error: err.message || err.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
   }
 }
 
